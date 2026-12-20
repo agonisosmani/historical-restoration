@@ -1,0 +1,86 @@
+# Default configuration of the restoration pipeline.
+#
+# Every stage has   mode: auto | on | off
+#   auto : the analyzer (Stage 0) decides from measured image statistics
+#   on   : always run
+#   off  : never run
+# Override anything from the command line, e.g.
+#   python run.py photo.jpg --set stages.colorize.mode=on stages.sr.scale=4
+
+device: auto            # auto | mps | cpu   (auto = Apple GPU if available)
+
+analyzer:
+  max_side: 1024        # statistics are computed on a downscaled copy for speed
+  mono_chroma_std: 5.0  # std of LAB a/b below this  => monochrome (B/W or sepia)
+  noise_sigma_min: 3.0  # estimated grain level (0-255) above this => denoise
+  contrast_min: 200.0   # 1..99 percentile range of L (0-255) below this => faded
+  color_cast_min: 6.0   # mean a/b distance from neutral (0-255 LAB) above this => colour cast
+  face_score: 0.6       # face detector confidence
+
+stages:
+  scratch:              # Stage 1: detect cracks, scratches, flakes, dust, stains
+    mode: auto
+    method: auto        # auto | learned | morphology  (auto = learned once weights/damage_unet.pth exists)
+    # learned detector (train it with: python train_detector.py)
+    learned_threshold: null # null = the threshold tuned on validation data during training
+    learned_max_side: 1024  # the network runs on a copy with at most this long side
+    learned_min_area: 6     # drop detections smaller than this (px)
+    learned_dilate: 2       # grow the mask by this many px (covers crack edges and halos)
+    # morphological detector (fallback, no training)
+    kernel_frac: 0.012  # morphological kernel ~ this fraction of the short side (min 7 px)
+    k_sigma: 3.0        # threshold = mean + k_sigma * std of the filter response
+    min_response: 18    # ... and at least this (0-255)
+    min_length_frac: 0.03   # keep a component as a scratch if longer than this * short side
+    min_elongation: 6.0     # ... and length^2 / area above this (thin)
+    max_area_frac: 0.02     # ignore huge components (object edges, text blocks)
+    dust_max_area: 60       # small compact blobs up to this many px count as dust ...
+    dust_min_response: 45   # ... if their contrast is at least this
+    dilate: 1               # grow the mask by this many px before inpainting
+    min_coverage: 0.0002    # auto: inpaint only if the mask covers more than this fraction
+
+  inpaint:              # Stage 2: fill the detected damage
+    mode: auto
+    method: auto        # auto | telea | lama
+    lama_min_coverage: 0.03   # auto picks LaMa when coverage is above this ...
+    lama_min_width: 6         # ... or the widest damage is wider than this (px); else Telea
+    telea_radius: 3
+    lama_max_side: 1024       # LaMa runs on a downscaled copy above this size
+    lama_device: cpu          # LaMa uses FFTs; CPU is the safe choice on a Mac
+
+  denoise:              # Stage 3: remove grain and scan noise
+    mode: auto
+    method: nlm         # non-local means, strength adapted to the estimated noise
+    h_factor: 1.2       # filter strength h = h_factor * estimated grain level
+    h_min: 4
+    h_max: 15
+
+  tone:                 # Stage 4: fix fading and yellowing
+    mode: auto
+    desaturate_mono: true       # monochrome photos: remove the sepia / yellow cast
+    white_balance: 0.0          # colour photos: cast removal strength (0..1), estimated from the
+                                #   least saturated pixels. Off by default: on our test set it lowered
+                                #   PSNR (photos have real warm tones); try 0.5 for visibly yellowed prints
+    neutral_percentile: 20      # % least saturated pixels assumed neutral
+    stretch_percentiles: [0.5, 99.5]
+    max_gain: 1.6               # cap on the contrast expansion (1/a for a fade x' = a*x + ...)
+    chroma_gain: true           # colour photos: expand saturation by the same gain
+    clahe_clip: 0               # local contrast (e.g. 1.5) looks punchier but lowers PSNR/SSIM
+    clahe_tiles: 8
+
+  sr:                   # Stage 5: super-resolution
+    mode: auto
+    method: auto        # auto | realesrgan | lanczos
+    min_side: 768       # auto: upscale when the short side is below this
+    scale: 2            # 2 or 4
+    denoise_strength: 0.5   # 0 keeps grain, 1 removes it (interpolates two compact nets)
+    tile: 384           # tile size for the network (0 = whole image at once)
+
+  face:                 # Stage 6: face enhancement, only when faces are found
+    mode: auto
+    strength: 0.7       # blend of restored and original face (lower = more faithful)
+    min_face: 24        # ignore faces smaller than this (px), the model hallucinates on them
+    max_faces: 10
+
+  colorize:             # Stage 7: automatic colorization (subjective, off by default)
+    mode: "off"
+    render_size: 256

@@ -1,0 +1,30 @@
+# Variants compared by evaluate.py. Each one is a set of overrides applied on
+# top of configs/default.yaml; "identity" means no processing at all
+# (the degraded input, bicubic-resized to the ground-truth size).
+#
+# Add your own: any key of default.yaml works, "stages.*.mode" hits every stage.
+
+variants:
+  input:            identity
+  adaptive:         {}                                   # the proposed framework
+  all_stages_on:                                         # same stages, no routing
+    stages.scratch.mode: "on"
+    stages.inpaint.mode: "on"
+    stages.denoise.mode: "on"
+    stages.tone.mode: "on"
+    stages.sr.mode: "on"
+    stages.face.mode: "on"
+  classical_only:                                        # zero learned parameters
+    stages.scratch.method: morphology
+    stages.inpaint.method: telea
+    stages.sr.method: lanczos
+    stages.face.mode: "off"
+  detector_morphology: {stages.scratch.method: morphology}   # classical detector instead of the U-Net
+  detector_learned:    {stages.scratch.method: learned}      # the trained U-Net (same as adaptive once trained)
+  inpaint_lama:     {stages.inpaint.method: lama}        # heavy inpainting everywhere
+  inpaint_telea:    {stages.inpaint.method: telea}       # light inpainting everywhere
+  no_scratch:       {stages.scratch.mode: "off"}         # ablations: drop one stage
+  no_denoise:       {stages.denoise.mode: "off"}
+  no_tone:          {stages.tone.mode: "off"}
+  no_sr:            {stages.sr.method: lanczos}          # keep the size, drop the network
+  no_face:          {stages.face.mode: "off"}

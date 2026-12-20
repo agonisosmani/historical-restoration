@@ -1,0 +1,20 @@
+# Core (classical pipeline only needs these)
+numpy
+opencv-python>=4.8
+scikit-image
+pyyaml
+tqdm
+pandas
+matplotlib
+tabulate
+
+# Learned stages (Apple Silicon: PyTorch uses the MPS backend automatically)
+torch>=2.2
+torchvision
+spandrel>=0.4
+
+# Demo
+gradio>=4.40
+
+# Extra metrics (LPIPS, NIQE, BRISQUE, MUSIQ). Optional: PSNR/SSIM work without it.
+pyiqa

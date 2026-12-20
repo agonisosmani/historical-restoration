@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+weights/*
+!weights/.gitkeep
+data/
+results/
+.gradio/
+.DS_Store
