@@ -41,22 +41,36 @@ plt.rcParams.update({
 
 # label positions tried in order (offset in points, horizontal alignment, vertical alignment)
 _SPOTS = [((7, 3), "left", "bottom"), ((7, -3), "left", "top"), ((-7, 3), "right", "bottom"),
-          ((-7, -3), "right", "top"), ((0, 8), "center", "bottom"), ((0, -8), "center", "top")]
+          ((-7, -3), "right", "top"), ((0, 8), "center", "bottom"), ((0, -8), "center", "top"),
+          # farther spots, used for crowded dots; these get a thin leader line to their dot
+          ((26, 16), "left", "bottom"), ((26, -16), "left", "top"), ((-26, 16), "right", "bottom"),
+          ((-26, -16), "right", "top"), ((0, 26), "center", "bottom"), ((0, -26), "center", "top"),
+          ((40, 30), "left", "bottom"), ((40, -30), "left", "top"), ((-40, 30), "right", "bottom"),
+          ((-40, -30), "right", "top")]
 
 
 def _place_labels(fig, ax, points, labels, styles) -> None:
-    """Put each label beside its own dot, at the first spot that overlaps no other label or dot."""
+    """Put each label beside its own dot, at the first spot that is clear of every other label
+    and dot. Labels pushed away from a crowded dot get a thin leader line, so the pairing stays clear."""
+    from matplotlib.transforms import Bbox
+
     fig.canvas.draw()
     to_px = ax.transData.transform
     dots = [to_px(p) for p in points]
     placed = []
+    pad = 5 * fig.dpi / 72  # keep labels this far (5 pt) from other dots
     for (x, y), label, style in zip(points, labels, styles):
+        me = to_px((x, y))
+        others = [d for d in dots if not np.allclose(d, me)]
         for off, ha, va in _SPOTS:
-            t = ax.annotate(label, (x, y), xytext=off, textcoords="offset points", ha=ha, va=va, **style)
+            far = abs(off[0]) > 10 or abs(off[1]) > 10
+            line = dict(arrowstyle="-", color=NEUTRAL, lw=0.6, shrinkA=1, shrinkB=4) if far else None
+            t = ax.annotate(label, (x, y), xytext=off, textcoords="offset points", ha=ha, va=va,
+                            arrowprops=line, **style)
             fig.canvas.draw()
-            bb = t.get_window_extent().expanded(1.04, 1.1)
-            others = [d for d in dots if not np.allclose(d, to_px((x, y)))]
-            if not any(bb.overlaps(p) for p in placed) and not any(bb.contains(*d) for d in others):
+            bb = t.get_window_extent()
+            bb_pad = Bbox.from_extents(bb.x0 - pad, bb.y0 - pad, bb.x1 + pad, bb.y1 + pad)
+            if not any(bb.overlaps(q) for q in placed) and not any(bb_pad.contains(*d) for d in others):
                 break
             t.remove()
         else:  # nothing free: keep the first spot
@@ -191,7 +205,7 @@ def main() -> None:
     out = eval_dir / "figures"
     out.mkdir(parents=True, exist_ok=True)
     summary = pd.read_csv(eval_dir / "summary.csv", index_col=0)
-    per_image = pd.read_csv(eval_dir / "per_image.csv")
+    per_image = pd.read_csv(eval_dir / "per_image.csv", dtype={"image": str})
 
     import json
     info = json.loads((eval_dir / "run_info.json").read_text())
